@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mRNA Geometry Lab</title>
+    <style>
+      :root {
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f6f8fb;
+        color: #1f2933;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        display: grid;
+        grid-template-columns: 340px 1fr;
+        min-height: 100vh;
+      }
+
+      aside {
+        background: #fff;
+        border-right: 1px solid #d8e0ea;
+        padding: 20px;
+      }
+
+      section {
+        padding: 20px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+        line-height: 1.15;
+      }
+
+      h2 {
+        margin: 22px 0 10px;
+        color: #5b6876;
+        font-size: 13px;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      p {
+        margin: 0 0 14px;
+        color: #5b6876;
+        line-height: 1.45;
+      }
+
+      select {
+        width: 100%;
+        border: 1px solid #c8d4e2;
+        border-radius: 6px;
+        padding: 10px 12px;
+        font: inherit;
+      }
+
+      .stat {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        padding: 8px 0;
+        border-bottom: 1px solid #edf1f6;
+        font-size: 13px;
+      }
+
+      .matches {
+        display: grid;
+        gap: 8px;
+      }
+
+      .match {
+        border: 1px solid #d8e0ea;
+        border-radius: 6px;
+        background: #f9fbfd;
+        padding: 10px;
+        cursor: pointer;
+      }
+
+      .match.active {
+        border-color: #2563eb;
+        background: #eef5ff;
+      }
+
+      .match strong {
+        display: block;
+        font-size: 13px;
+      }
+
+      .match span {
+        display: block;
+        margin-top: 4px;
+        color: #5b6876;
+        font-size: 12px;
+      }
+
+      .plots {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.9fr);
+        gap: 16px;
+      }
+
+      .panel {
+        min-height: 360px;
+        border: 1px solid #d8e0ea;
+        border-radius: 8px;
+        background: #fff;
+        padding: 14px;
+      }
+
+      canvas {
+        width: 100%;
+        height: 520px;
+        display: block;
+      }
+
+      #shapeCanvas {
+        height: 360px;
+      }
+
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 8px;
+        color: #5b6876;
+        font-size: 12px;
+      }
+
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 99px;
+        margin-right: 6px;
+      }
+
+      @media (max-width: 900px) {
+        main,
+        .plots {
+          grid-template-columns: 1fr;
+        }
+
+        aside {
+          border-right: 0;
+          border-bottom: 1px solid #d8e0ea;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <aside>
+        <h1>mRNA Geometry Lab</h1>
+        <p>
+          Explore public mRNA sequence-feature data with certified unit-distance templates as
+          geometric stress patterns.
+        </p>
+
+        <h2>Template</h2>
+        <select id="templateSelect"></select>
+
+        <h2>Dataset</h2>
+        <div class="stat"><span>Records</span><strong id="recordCount">0</strong></div>
+        <div class="stat"><span>Matches</span><strong id="matchCount">0</strong></div>
+        <div class="stat"><span>Selected score</span><strong id="score">-</strong></div>
+        <p id="source"></p>
+
+        <h2>Best Matches</h2>
+        <div id="matches" class="matches"></div>
+      </aside>
+
+      <section>
+        <div class="plots">
+          <div class="panel">
+            <h2>mRNA Feature Space</h2>
+            <canvas id="featureCanvas"></canvas>
+            <div class="legend">
+              <span><i class="swatch" style="background: #94a3b8"></i>mRNA sequences</span>
+              <span><i class="swatch" style="background: #e23b4a"></i>selected match</span>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Normalized Shape Comparison</h2>
+            <canvas id="shapeCanvas"></canvas>
+            <div class="legend">
+              <span><i class="swatch" style="background: #2563eb"></i>template</span>
+              <span><i class="swatch" style="background: #e23b4a"></i>match</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module">
+      const elements = {
+        templateSelect: document.querySelector("#templateSelect"),
+        recordCount: document.querySelector("#recordCount"),
+        matchCount: document.querySelector("#matchCount"),
+        score: document.querySelector("#score"),
+        source: document.querySelector("#source"),
+        matches: document.querySelector("#matches"),
+        featureCanvas: document.querySelector("#featureCanvas"),
+        shapeCanvas: document.querySelector("#shapeCanvas"),
+      };
+
+      const state = {
+        data: null,
+        selectedTemplate: 0,
+        selectedMatch: 0,
+      };
+
+      window.addEventListener("resize", render);
+      elements.templateSelect.addEventListener("change", () => {
+        state.selectedTemplate = Number(elements.templateSelect.value);
+        state.selectedMatch = 0;
+        render();
+      });
+
+      state.data = await fetch("data.json").then((response) => response.json());
+      for (const [index, template] of state.data.templates.entries()) {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = template.name;
+        elements.templateSelect.append(option);
+      }
+      render();
+
+      function selectedMatchSet() {
+        return state.data.template_matches[state.selectedTemplate];
+      }
+
+      function selectedMatch() {
+        return selectedMatchSet()?.matches[state.selectedMatch];
+      }
+
+      function render() {
+        const matchSet = selectedMatchSet();
+        const match = selectedMatch();
+        elements.recordCount.textContent = String(state.data.records.length);
+        elements.matchCount.textContent = String(matchSet.matches.length);
+        elements.score.textContent = match ? match.score.toFixed(4) : "-";
+        elements.source.textContent = state.data.source_url;
+
+        elements.matches.replaceChildren(
+          ...matchSet.matches.map((item, index) => {
+            const div = document.createElement("div");
+            div.className = `match${index === state.selectedMatch ? " active" : ""}`;
+            div.innerHTML = `<strong>#${index + 1} score ${item.score.toFixed(
+              4,
+            )}</strong><span>${item.center_label}</span>`;
+            div.addEventListener("click", () => {
+              state.selectedMatch = index;
+              render();
+            });
+            return div;
+          }),
+        );
+
+        drawFeatureSpace();
+        drawShapeSpace();
+      }
+
+      function drawFeatureSpace() {
+        const canvas = elements.featureCanvas;
+        const context = prepareCanvas(canvas);
+        clear(context, canvas);
+
+        const match = selectedMatch();
+        const selected = new Set(match?.record_indices ?? []);
+        const points = state.data.records.map((record) => [record.gc_fraction, record.stability_value]);
+        const bounds = boundsOf(points);
+        drawGrid(context, canvas);
+
+        for (const record of state.data.records) {
+          const [x, y] = mapPoint(canvas, bounds, record.gc_fraction, record.stability_value);
+          context.beginPath();
+          context.arc(x, y, selected.has(record.index) ? 5 : 2.2, 0, Math.PI * 2);
+          context.fillStyle = selected.has(record.index)
+            ? "#e23b4a"
+            : colorFor(record.u_fraction);
+          context.fill();
+        }
+
+        drawAxisLabels(context, canvas, "GC fraction", "stability value");
+      }
+
+      function drawShapeSpace() {
+        const canvas = elements.shapeCanvas;
+        const context = prepareCanvas(canvas);
+        clear(context, canvas);
+
+        const template = state.data.templates[state.selectedTemplate];
+        const match = selectedMatch();
+        const all = [...template.points, ...(match?.normalized_points ?? [])];
+        const bounds = boundsOf(all);
+        drawGrid(context, canvas);
+        drawConnectedPoints(context, canvas, bounds, template.points, "#2563eb");
+        if (match) drawConnectedPoints(context, canvas, bounds, match.normalized_points, "#e23b4a");
+      }
+
+      function colorFor(uFraction) {
+        const t = Math.max(0, Math.min(1, uFraction * 4));
+        const blue = Math.round(155 - t * 55);
+        const green = Math.round(163 - t * 80);
+        return `rgb(80, ${green}, ${blue})`;
+      }
+
+      function drawConnectedPoints(context, canvas, bounds, points, color) {
+        context.strokeStyle = color;
+        context.lineWidth = 1.5;
+        context.beginPath();
+        for (const [index, point] of points.entries()) {
+          const [x, y] = mapPoint(canvas, bounds, point[0], point[1]);
+          if (index === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        }
+        context.closePath();
+        context.stroke();
+
+        for (const point of points) {
+          const [x, y] = mapPoint(canvas, bounds, point[0], point[1]);
+          context.beginPath();
+          context.arc(x, y, 5, 0, Math.PI * 2);
+          context.fillStyle = color;
+          context.fill();
+        }
+      }
+
+      function prepareCanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const scale = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.floor(rect.width * scale));
+        canvas.height = Math.max(1, Math.floor(rect.height * scale));
+        const context = canvas.getContext("2d");
+        context.setTransform(scale, 0, 0, scale, 0, 0);
+        return context;
+      }
+
+      function clear(context, canvas) {
+        const rect = canvas.getBoundingClientRect();
+        context.clearRect(0, 0, rect.width, rect.height);
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, rect.width, rect.height);
+      }
+
+      function drawGrid(context, canvas) {
+        const rect = canvas.getBoundingClientRect();
+        context.strokeStyle = "#edf1f6";
+        context.lineWidth = 1;
+        for (const fraction of [0.25, 0.5, 0.75]) {
+          context.beginPath();
+          context.moveTo(rect.width * fraction, 0);
+          context.lineTo(rect.width * fraction, rect.height);
+          context.moveTo(0, rect.height * fraction);
+          context.lineTo(rect.width, rect.height * fraction);
+          context.stroke();
+        }
+      }
+
+      function drawAxisLabels(context, canvas, xLabel, yLabel) {
+        const rect = canvas.getBoundingClientRect();
+        context.fillStyle = "#5b6876";
+        context.font = "12px system-ui";
+        context.fillText(xLabel, rect.width - 100, rect.height - 12);
+        context.save();
+        context.translate(14, 112);
+        context.rotate(-Math.PI / 2);
+        context.fillText(yLabel, 0, 0);
+        context.restore();
+      }
+
+      function mapPoint(canvas, bounds, x, y) {
+        const rect = canvas.getBoundingClientRect();
+        const padding = 30;
+        const width = Math.max(1, rect.width - padding * 2);
+        const height = Math.max(1, rect.height - padding * 2);
+        const dx = Math.max(1e-9, bounds.maxX - bounds.minX);
+        const dy = Math.max(1e-9, bounds.maxY - bounds.minY);
+        return [
+          padding + ((x - bounds.minX) / dx) * width,
+          rect.height - padding - ((y - bounds.minY) / dy) * height,
+        ];
+      }
+
+      function boundsOf(points) {
+        const xs = points.map((point) => point[0]);
+        const ys = points.map((point) => point[1]);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const padX = Math.max(1e-6, (maxX - minX) * 0.08);
+        const padY = Math.max(1e-6, (maxY - minY) * 0.08);
+        return { minX: minX - padX, maxX: maxX + padX, minY: minY - padY, maxY: maxY + padY };
+      }
+    </script>
+  </body>
+</html>
